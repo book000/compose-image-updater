@@ -15,6 +15,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ExitStatusTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        patcher = mock.patch(
+            "src.__main__.PENDING_RESTARTS_DIR", os.path.join(temp.name, "pending")
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_no_images_and_no_changes_succeed(self):
         for result in (None, ImageUpdates({}, [])):
             with (
