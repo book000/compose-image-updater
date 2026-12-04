@@ -1,5 +1,7 @@
 import json
+import os
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -12,6 +14,15 @@ def completed(value="", returncode=0):
 
 
 class ServiceScopeTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        patcher = mock.patch(
+            "src.__main__.PENDING_RESTARTS_DIR", os.path.join(temp.name, "pending")
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_only_changed_eligible_services_are_applied(self):
         for reference in ("app:latest", "app"):
             with self.subTest(reference=reference):

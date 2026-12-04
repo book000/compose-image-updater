@@ -2,7 +2,7 @@
 
 Automatically updates the `latest` images used by Docker Compose projects.
 
-For each project it selects deployed services whose images are tagged `latest` or untagged in the current Compose configuration, pulls only those services, and compares their deployed image IDs with the pulled images. If they differ, it can recreate only the changed eligible services and send the result to a Discord webhook. Services using other tags or digest references are neither pulled nor recreated, including dependencies of updated services. An update that was not applied (for example because the restart failed, or the project is not restartable) is reported again on the next run.
+For each project it selects deployed services whose images are tagged `latest` or untagged in the current Compose configuration, pulls only those services, and compares their deployed image IDs with the pulled images. If they differ, it can recreate only the changed eligible services and send the result to a Discord webhook. Services using other tags or digest references are neither pulled nor recreated, including dependencies of updated services. An update that was not applied because the project is not restartable is reported again on the next run. A failed automatic restart is retried and reported on every run until it succeeds (see [Restarting projects](#restarting-projects)).
 
 ## Requirements
 
@@ -38,6 +38,15 @@ To let the tool apply updates with `docker compose up --no-deps --pull never -d 
 ```
 
 `./generate-restartables.sh /path/to/projects/` regenerates this file with the directory names of all projects found under the given directory and shows a diff against the previous file. Names containing whitespace or quotes are preserved, duplicate names are removed, and an empty search writes `[]`. A failed search leaves the existing file unchanged. Edit the result if only some projects should allow automatic updates. The tool does not stop the whole project or rebuild images; it recreates changed eligible services from the images already pulled. Dependencies are left running with their existing images, so start any required stopped dependencies manually. Services without deployed containers and build-only services without an image reference are skipped. After a successful update the tool waits 10 seconds and counts `ERROR`/`error` lines in the last 100 log lines, which is shown in the notification.
+
+#### Retrying a failed restart
+
+Before the tool runs `docker compose up` for a restartable project, it records the services in `pending_restarts/<hash>.json` in the repository root (one file per project path, with the fields `project` and `services`), and removes the file after `up` succeeds. If `up` fails, the file stays and every following run retries `up` for exactly those services, before the normal check, and sends a `Pending restart retried and succeeded` or `Pending restart retried but FAILED` notification. A failed retry stops the run with a non-zero exit status. This also recovers projects whose failed `up` left no containers or only containers that were created but never started, which the image comparison cannot see.
+
+- Only restartable projects are retried. The file of a project that is not listed in `restartable_projects.json` is ignored until it is listed again.
+- A file that is unreadable or invalid (not JSON, or `services` is not a non-empty list of strings) fails the run with `[ERROR] Invalid pending restart file ...` and is left untouched. Delete it to resume normal operation.
+- If the file cannot be written, the restart still runs, with a warning, and a failure is not retried.
+- To stop retrying (for example after deliberately stopping the project, or when a listed service no longer exists in the Compose file), delete the file.
 
 ## Usage
 
