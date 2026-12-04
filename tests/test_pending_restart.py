@@ -12,6 +12,7 @@ from src.__main__ import (
     main,
     pending_restart_path,
     read_pending_restart,
+    retry_pending_restart,
     write_pending_restart,
 )
 
@@ -58,6 +59,11 @@ class PendingRestartHelpersTest(PendingRestartTestCase):
 
     def test_read_missing_file_returns_none(self):
         self.assertIsNone(read_pending_restart("/a/app"))
+
+    def test_retry_without_marker_succeeds_without_restarting(self):
+        with mock.patch("src.__main__.up_containers") as upper:
+            self.assertTrue(retry_pending_restart(CWD))
+        upper.assert_not_called()
 
     def test_invalid_content_is_rejected_with_path_and_reason(self):
         os.makedirs(self.dir)
