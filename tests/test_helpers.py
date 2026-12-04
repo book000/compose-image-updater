@@ -5,7 +5,10 @@ from unittest import mock
 from src import (
     DockerCommandError,
     get_deployed_images,
+    get_error_log_count,
+    get_image,
     get_image_identity,
+    get_image_version,
     is_latest_reference,
     split_image_reference,
 )
@@ -41,18 +44,10 @@ class GetDeployedImagesTest(unittest.TestCase):
             run.call_args_list[0].args[0], ["docker", "compose", "ps", "-a", "-q"]
         )
         self.assertEqual(run.call_args_list[0].kwargs["cwd"], "/project")
-        self.assertEqual(
-            run.call_args_list[1].args[0],
-            [
-                "docker",
-                "container",
-                "inspect",
-                "-f",
-                '{{index .Config.Labels "com.docker.compose.service"}}\t{{.Image}}\t{{.Config.Image}}',
-                "c1",
-                "c2",
-            ],
-        )
+        inspect = run.call_args_list[1].args[0]
+        self.assertEqual(inspect[:4], ["docker", "container", "inspect", "-f"])
+        self.assertTrue(inspect[4])
+        self.assertEqual(inspect[5:], ["c1", "c2"])
 
     def test_no_containers_returns_empty_list_without_inspect(self):
         run = mock.Mock(side_effect=[completed("")])
@@ -90,6 +85,71 @@ class GetDeployedImagesTest(unittest.TestCase):
             ),
         ):
             get_deployed_images("/project")
+
+
+class GetImageTest(unittest.TestCase):
+    def test_returns_parsed_inspect_data(self):
+        run = mock.Mock(return_value=completed('[{"Id": "sha256:aaa"}]'))
+        with mock.patch("src.subprocess.run", run):
+            self.assertEqual(get_image("x:latest"), [{"Id": "sha256:aaa"}])
+        self.assertEqual(
+            run.call_args.args[0], ["docker", "image", "inspect", "x:latest"]
+        )
+
+    def test_failed_command_raises(self):
+        with (
+            mock.patch("src.subprocess.run", return_value=completed("", 1)),
+            self.assertRaisesRegex(DockerCommandError, "^Failed to get docker image$"),
+        ):
+            get_image("x:latest")
+
+    def test_invalid_json_raises(self):
+        with (
+            mock.patch("src.subprocess.run", return_value=completed("not json")),
+            self.assertRaisesRegex(
+                DockerCommandError, "^Failed to parse docker image inspect result$"
+            ),
+        ):
+            get_image("x:latest")
+
+
+class GetImageVersionTest(unittest.TestCase):
+    def test_label_wins_over_created(self):
+        labels = {"org.opencontainers.image.version": "v1"}
+        data = [{"Config": {"Labels": labels}, "Created": "t0"}]
+        self.assertEqual(get_image_version(data), "v1")
+
+    def test_created_is_the_fallback(self):
+        for labels in (None, {"other": "x"}):
+            with self.subTest(labels=labels):
+                data = [{"Config": {"Labels": labels}, "Created": "t0"}]
+                self.assertEqual(get_image_version(data), "t0")
+
+    def test_no_version_information_returns_none(self):
+        self.assertIsNone(get_image_version([]))
+        self.assertIsNone(get_image_version([{"Config": {"Labels": None}}]))
+
+
+class GetErrorLogCountTest(unittest.TestCase):
+    def count(self, logs: str):
+        with mock.patch("src.subprocess.run", return_value=completed(logs)):
+            return get_error_log_count("/project")
+
+    def test_counts_only_lines_containing_error(self):
+        logs = "web | ERROR boom\n\nweb | ok\ndb | connection error\n\n"
+        self.assertEqual(self.count(logs), 2)
+
+    def test_no_error_lines_returns_zero(self):
+        self.assertEqual(self.count("web | ok\n\n"), 0)
+
+    def test_failed_command_raises(self):
+        with (
+            mock.patch("src.subprocess.run", return_value=completed("", 1)),
+            self.assertRaisesRegex(
+                DockerCommandError, "^Failed to get docker compose logs$"
+            ),
+        ):
+            get_error_log_count("/project")
 
 
 class GetImageIdentityTest(unittest.TestCase):

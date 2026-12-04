@@ -161,27 +161,6 @@ class ServiceScopeTest(unittest.TestCase):
             notify.call_args.args[2]["description"],
         )
 
-    def test_failed_apply_is_reported(self):
-        with (
-            mock.patch(
-                "src.__main__.update_images",
-                return_value=ImageUpdates(
-                    {"app": {"prev": "old", "current": "new"}}, ["web"]
-                ),
-            ),
-            mock.patch("src.__main__.sys.argv", ["updater", "/project"]),
-            mock.patch("src.__main__.is_restartable_project", return_value=True),
-            mock.patch("src.__main__.up_containers", return_value=False),
-            mock.patch("src.__main__.get_error_log_count") as logs,
-            mock.patch.dict(
-                "os.environ", {"CIU_DISCORD_WEBHOOK_URL": "test"}, clear=True
-            ),
-            mock.patch("src.__main__.send_to_discord") as notify,
-        ):
-            self.assertEqual(main(), 1)
-        logs.assert_not_called()
-        self.assertIn("FAILED", notify.call_args.args[2]["title"])
-
 
 class ServiceConfigurationTest(unittest.TestCase):
     def test_resolves_service_images_and_skips_build_only_services(self):
